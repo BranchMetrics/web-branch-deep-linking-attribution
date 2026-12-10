@@ -123,6 +123,26 @@ function dropShadowWhenTransparent(
   } catch (_e) {}
 }
 
+// A page ::part(banner) rule can lower the banner below the layer's fixed background
+// z-index; the background is a sibling, so it is re-derived from the banner's.
+function keepBackgroundUnderBanner(doc: Document, banner: HTMLElement): void {
+  const background = banner.parentNode?.querySelector<HTMLElement>(
+    '.branch-banner-dismiss-background',
+  );
+  if (!background) {
+    return;
+  }
+  try {
+    const zIndex = parseInt(
+      (doc.defaultView as Window).getComputedStyle(banner).zIndex,
+      10,
+    );
+    if (zIndex !== BANNER_Z_INDEX && Number.isFinite(zIndex)) {
+      background.style.setProperty('z-index', String(zIndex - 1));
+    }
+  } catch (_e) {}
+}
+
 export function isTransparent(color: string | undefined): boolean {
   if (!color) {
     return false;
@@ -187,6 +207,7 @@ export function mount(payload: RenderPayload, opts: MountOptions): Mounted {
     banner.setAttribute('part', 'banner');
     nameBanner(banner);
     dropShadowWhenTransparent(doc, banner, payload);
+    keepBackgroundUnderBanner(doc, banner);
     return { host, root, banner };
   } catch (e) {
     host.remove();

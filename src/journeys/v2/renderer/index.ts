@@ -93,7 +93,9 @@ export function render(
       }
     });
     a11y = installA11y(mounted.root, {
-      // Only modal creatives trap Tab; trapping inline banners fails WCAG 2.1.2.
+      // The server sets modal only for creatives that cover the page: full-page ones and
+      // those with a dismiss background. Only they take focus, trap Tab and close on
+      // Escape; a banner that leaves the page usable must leave its keyboard focus alone.
       modal: payload.presentation.modal,
       onEscape: () => report('close'),
     });

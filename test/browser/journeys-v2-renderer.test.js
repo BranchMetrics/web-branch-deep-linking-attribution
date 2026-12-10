@@ -302,6 +302,39 @@ describe('journeys/v2 renderer in a real browser', () => {
     expect(rect(banner).top).toBe(40);
   });
 
+  it('keeps the dismiss background under the banner when the page lowers its z-index through ::part(banner)', async () => {
+    setPage('#branch-journey-host::part(banner) { z-index: 1000; }', '');
+    const actions = [];
+    await showWith(
+      makeRenderPayload({
+        creative: {
+          html: '<div class="branch-banner-dismiss-background"></div><div id="branch-banner"><div class="branch-banner-content"><div id="branch-mobile-action">Get</div></div></div>',
+          css: '.branch-banner-dismiss-background { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; } #branch-banner { position: fixed; left: 50%; top: 50%; translate: -50% -50%; background: #eee; } .branch-banner-content { width: 200px; height: 200px; }',
+        },
+        box: { style: {} },
+        page: { lockScroll: false },
+        presentation: { fullPage: true, modal: true },
+        showEvent: { position: 'bottom', sticky: 'fixed' },
+      }),
+      { onAction: (action) => actions.push(action) },
+    );
+    const banner = shadow().getElementById('branch-banner');
+    const background = shadow().querySelector(
+      '.branch-banner-dismiss-background',
+    );
+    expect(getComputedStyle(banner).zIndex).toBe('1000');
+    expect(getComputedStyle(background).zIndex).toBe('999');
+    const cta = shadow().getElementById('branch-mobile-action');
+    const box = cta.getBoundingClientRect();
+    const hit = shadow().elementFromPoint(
+      box.left + box.width / 2,
+      box.top + box.height / 2,
+    );
+    expect(hit).toBe(cta);
+    hit.click();
+    expect(actions).toEqual(['cta']);
+  });
+
   it("keeps the box over the creative's own normal rules for #branch-banner", async () => {
     await show(
       makeRenderPayload({
