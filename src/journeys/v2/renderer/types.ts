@@ -1,4 +1,4 @@
-export type PlacementUnit =
+type PlacementUnit =
   | 'px'
   | '%'
   | 'vh'

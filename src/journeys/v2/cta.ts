@@ -2,7 +2,7 @@ import { banner_utils } from '../../banner/banner-utils.js';
 import type { Context } from '../../core/context.js';
 import { installCtaScript } from '../cta-script.js';
 
-export const NOOP = function () {};
+const NOOP = function () {};
 
 interface CtaWait {
   cancel(): void;
