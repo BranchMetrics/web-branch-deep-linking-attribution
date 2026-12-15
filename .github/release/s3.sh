@@ -1,6 +1,7 @@
 #!/bin/bash
-# Uploads the release build to the CDN. Runs in the release workflow's publish-cdn job, on the
-# files the build job produced, with VERSION set. Uploads only: it installs and builds nothing.
+# Uploads the release build to the CDN. Runs in the release workflow's publish-cdn job, from the
+# directory holding the files the build job produced, with VERSION set. Uploads only: it installs
+# and builds nothing.
 set -euo pipefail
 
 : "${VERSION:?VERSION is not set}"
