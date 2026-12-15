@@ -31,7 +31,7 @@ The `check-pr.yml` workflow checks that every pull request title has one of thes
 
 ## On every push to main: Deploy staging
 
-`.github/workflows/deploy-staging.yml` builds `dist/` and `example.html` (against `api.stage.branch.io`) with no credentials and runs the bundle contract test. Its `deploy` job then runs `.github/release/s3-staging.sh` with the `release` environment's AWS role:
+`.github/workflows/deploy-staging.yml` builds `dist/` and `example.html` (against `api.stage.branch.io`) with no credentials and runs the bundle contract test. Its `deploy` job then runs `.github/release/s3-staging.sh` in the `release` environment with the staging AWS role (`AWS_STAGING_ROLE_ARN`), which can write only these objects and which only this workflow on `main` can assume:
 
 - `s3://branch-builds-usw2/web-sdk/branch-latest.min.js` and `branch.js`
 - `https://cdn.branch.io/branch-staging-latest.min.js` and `example-staging.html` (CloudFront is invalidated)

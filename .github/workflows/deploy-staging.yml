@@ -74,10 +74,12 @@ jobs:
           name: staging
           path: ${{ runner.temp }}/staging
 
+      # The staging role, not the release one: it writes only the staging objects, and its trust names
+      # this workflow file on main (job_workflow_ref), so no other workflow can take it.
       - name: Log in to AWS
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
-          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          role-to-assume: ${{ vars.AWS_STAGING_ROLE_ARN }}
           aws-region: us-west-2
 
       - name: Upload to staging
