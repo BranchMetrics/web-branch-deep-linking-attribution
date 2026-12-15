@@ -1,0 +1,60 @@
+name: Check PR
+
+on:
+  pull_request:
+    types: [opened, edited, reopened, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  # The release version comes from these tags: [major] or [minor] bumps that part, anything else the patch.
+  check-pr-title:
+    if: github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check the PR title
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^\[(other|patch|minor|major)(\|[^]]+)?\] ([A-Za-z][A-Za-z0-9_]*-[0-9]+(-[0-9]+)*|NO-TICKET): .+$'
+          if [[ ${#TITLE} -gt 100 || ! "$TITLE" =~ $pattern ]]; then
+            echo "::error::PR title must look like \"[patch] ABC-1234: Short description\" (or NO-TICKET), at most 100 characters."
+            echo "Tags: other, patch, minor, major. Title: \"$TITLE\""
+            exit 1
+          fi
+
+  # zizmor's online audits include impostor-commit: an action pinned to a commit that is not in its repo.
+  lint-workflows:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install zizmor and actionlint
+        env:
+          ZIZMOR_VERSION: v1.32.0
+          ZIZMOR_SHA256: bb110cc765eca9cd7efb2e284a956be5974c60027b0970f16397d86208a9957b
+          ACTIONLINT_VERSION: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          bin="$RUNNER_TEMP/lint-bin"
+          mkdir -p "$bin"
+          curl -sSfL -o "$tmp/zizmor.tar.gz" "https://github.com/zizmorcore/zizmor/releases/download/${ZIZMOR_VERSION}/zizmor-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${ZIZMOR_SHA256}  $tmp/zizmor.tar.gz" | sha256sum -c -
+          tar -xzf "$tmp/zizmor.tar.gz" -C "$bin" zizmor
+          curl -sSfL -o "$tmp/actionlint.tar.gz" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  $tmp/actionlint.tar.gz" | sha256sum -c -
+          tar -xzf "$tmp/actionlint.tar.gz" -C "$bin" actionlint
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: zizmor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: zizmor .github
+
+      - name: actionlint
+        run: actionlint

@@ -1,0 +1,165 @@
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to publish instead of the next one, for example to reset a bad release
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+# One release at a time, so two runs never take the same version.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      previous: ${{ steps.version.outputs.previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Get the next version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: .github/release/next-version.sh "$INPUT_VERSION" >> "$GITHUB_OUTPUT"
+
+  # Builds what gets published, with no credentials.
+  build:
+    needs: version
+    runs-on: ubuntu-24.04
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Set the version
+        run: |
+          npm version "$VERSION" --no-git-tag-version --allow-same-version
+          ./deployment/write-versions.sh "$VERSION"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm run build
+
+      - name: Check the built bundle's public contract
+        run: pnpm run test:bundle
+
+      # Engagement Pro Production Testing App - ID: 1364963849844839205
+      - name: Build example.html
+        run: ./deployment/build-example-html.sh "key_live_gAbR03mCEte9DLh6L9GFApebvyg4mMDw" "https://api2.branch.io" "https://cdn.branch.io/branch-latest.min.js"
+
+      - name: Pack
+        run: |
+          mkdir -p "$RUNNER_TEMP/release/package"
+          pnpm pack --pack-destination "$RUNNER_TEMP/release/package"
+          cp -R --parents dist/build.js dist/build.min.js.gz example.html "$RUNNER_TEMP/release/"
+
+      - name: Upload the release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+
+  # The publish jobs install and build nothing, so no dependency code runs where the token is.
+  publish-npm:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # Outside the workspace, so no file in the release can stand in for one a tool reads (.npmrc, package.json).
+      - name: Download the release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+
+      # npm 11.5.1 or later, for trusted publishing.
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+
+      - name: Publish to npm
+        run: npm publish "$RUNNER_TEMP"/release/package/*.tgz --registry=https://registry.npmjs.org/ --access public --ignore-scripts
+
+  publish-cdn:
+    needs: [version, build]
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Outside the workspace, so no file in the release can replace the checked-out s3.sh.
+      - name: Download the release
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+
+      - name: Log in to AWS
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: us-west-2
+
+      - name: Upload to the CDN
+        working-directory: ${{ runner.temp }}/release
+        run: bash "$GITHUB_WORKSPACE/.github/release/s3.sh"
+
+  github-release:
+    needs: [version, publish-npm, publish-cdn]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+          PREVIOUS: ${{ needs.version.outputs.previous }}
+        run: |
+          notes="$(git log --format='* %s (%h) %an' "${PREVIOUS}..${GITHUB_SHA}")"
+          gh release create "v${VERSION}" --target "$GITHUB_SHA" --title "$VERSION" \
+            --notes "$(printf '### Release Note (%s)\n\n%s' "$VERSION" "$notes")"
