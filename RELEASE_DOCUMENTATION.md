@@ -17,36 +17,40 @@ Requires Node 24 and pnpm (the `flake.nix` dev shell provides both).
 
 ## Versioning
 
-The version is not bumped by hand. Both workflows compute the next version with `next-version` from [BranchMetrics/branch-github-actions](https://github.com/BranchMetrics/branch-github-actions): it starts from the latest GitHub release and looks at the first line of every commit since then.
+The version is not bumped by hand. `.github/release/next-version.sh` computes the next version: it starts from the latest GitHub release and looks at the first line of every commit since then.
 
 - Any commit containing `[major]` → major bump.
 - Otherwise, any commit containing `[minor]` → minor bump.
 - Otherwise → patch bump (so `[patch]`, `[other]` and untagged commits all release as a patch).
 
-`deployment/write-versions.sh` then writes that version into `package.json` and `src/core/config.js` before building, so the version in the repo is only a placeholder.
+The `check-pr.yml` workflow checks that every pull request title has one of these tags. `deployment/write-versions.sh` writes the version into `package.json` and `src/core/config.js` before the release build, so the version in the repo is only a placeholder.
 
-## On every push: Build and Push
+## On every pull request and push to main: Build
 
-`.github/workflows/build-push.yml` runs on every branch: format check, lint, unit tests (plain and minified), coverage, a release build and the bundle contract test.
+`.github/workflows/build.yml` runs the format check, lint, import cycle check, typecheck, unit tests (plain and minified), browser tests, a build, the bundle contract test, the behavior traces and the end-to-end tests. It has no credentials.
 
-On `main` it also deploys to staging (`deployment/deploy-qa.sh`):
+## On every push to main: Deploy staging
+
+`.github/workflows/deploy-staging.yml` builds `dist/` and `example.html` (against `api.stage.branch.io`) with no credentials and runs the bundle contract test. Its `deploy` job then runs `.github/release/s3-staging.sh` with the `release` environment's AWS role:
 
 - `s3://branch-builds-usw2/web-sdk/branch-latest.min.js` and `branch.js`
 - `https://cdn.branch.io/branch-staging-latest.min.js` and `example-staging.html` (CloudFront is invalidated)
 
-## Releasing: Publish Next Release (Manual)
+To deploy `main` again, re-run the latest run of the workflow.
 
-Run the **Publish Next Release (Manual)** workflow (`.github/workflows/deploy-release.yml`) from the Actions tab against `main`. It:
+## Releasing: Release (manual)
 
-1. Computes and writes the next version (see above).
-2. Runs `deployment/release-s3.sh`, which rebuilds `dist/`, runs `test:bundle`, and uploads to the CDN:
+Run the **Release** workflow (`.github/workflows/release.yml`) from the Actions tab against `main`. A `version` input replaces the computed version, for example to reset a bad release. It:
+
+1. Computes the next version (see above).
+2. Builds with no credentials: writes the version, builds `dist/`, runs the bundle contract test, builds `example.html` and packs the npm tarball.
+3. Publishes the tarball to npm with trusted publishing (no stored token).
+4. Uploads to the CDN with `.github/release/s3.sh`, then invalidates CloudFront for `branch-latest.min.js` and `example.html`:
    - `branch-v<version>.min.js`, `branch-latest.min.js` and `branch-latest.js`
    - `example.html`
-   - then invalidates CloudFront for `branch-latest.min.js` and `example.html`
-3. Publishes `branch-sdk` to npm.
-4. Creates the GitHub release for the version.
+5. Creates the GitHub release and tag for the version.
 
-Publishing the GitHub release triggers `.github/workflows/sync-readme-changelog.yml`, which prepends the release notes to the Web version history page on readme.com.
+Steps 3 and 4 run in the `release` environment, which only `main` can use. They download what step 2 built and install nothing.
 
 After a release, check that `https://cdn.branch.io/branch-v<version>.min.js` loads and that [npm](https://www.npmjs.com/package/branch-sdk) shows the new version.
 

@@ -1,0 +1,85 @@
+name: Deploy staging
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# One deploy at a time. A deploy that is running finishes; only the newest waiting push deploys next.
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+jobs:
+  # Builds what gets deployed, with no credentials.
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build
+        run: pnpm run build
+
+      - name: Check the built bundle's public contract
+        run: pnpm run test:bundle
+
+      # External services app - ID: 436637608899006753
+      - name: Build example.html for staging
+        run: ./deployment/build-example-html.sh "key_live_plqOidX7fW71Gzt0LdCThkemDEjCbTgx" "https://api.stage.branch.io" "https://cdn.branch.io/branch-staging-latest.min.js"
+
+      - name: Collect the staging files
+        run: |
+          mkdir -p "$RUNNER_TEMP/staging"
+          cp -R --parents dist/build.js dist/build.min.js.gz example.html "$RUNNER_TEMP/staging/"
+
+      - name: Upload the staging files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: staging
+          path: ${{ runner.temp }}/staging/
+          if-no-files-found: error
+
+  # Installs and builds nothing, so no dependency code runs where the token is.
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Outside the workspace, so no file in the artifact can replace the checked-out s3-staging.sh.
+      - name: Download the staging files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: staging
+          path: ${{ runner.temp }}/staging
+
+      - name: Log in to AWS
+        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: us-west-2
+
+      - name: Upload to staging
+        working-directory: ${{ runner.temp }}/staging
+        run: bash "$GITHUB_WORKSPACE/.github/release/s3-staging.sh"
