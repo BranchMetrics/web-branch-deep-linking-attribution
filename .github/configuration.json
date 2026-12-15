@@ -1,11 +1,3 @@
 {
-  "type": "library",
-  "default_branch": "main",
-  "build": {
-    "packages": ["pnpm"],
-    "node_version": "24",
-    "release": "manual",
-    "release_targets": ["npm", "s3"],
-    "release_files": ["dist/build.js", "dist/build.min.js.gz", "example.html"]
-  }
+  "type": "library"
 }

@@ -1,7 +1,6 @@
 #!/bin/bash
-# Uploads the release build to the CDN. Runs in the release workflow's publish-s3 job, on the
-# files the release build produced (build.release_files in .github/configuration.json), with
-# VERSION set. Uploads only: it installs and builds nothing.
+# Uploads the release build to the CDN. Runs in the release workflow's publish-cdn job, on the
+# files the build job produced, with VERSION set. Uploads only: it installs and builds nothing.
 set -euo pipefail
 
 : "${VERSION:?VERSION is not set}"
