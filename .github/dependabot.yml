@@ -6,6 +6,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     # Raise pull requests against the "main" branch
     target-branch: "main"
     # Allow up to 10 open pull requests
@@ -20,3 +22,5 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
