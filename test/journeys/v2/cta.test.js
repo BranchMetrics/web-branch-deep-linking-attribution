@@ -1,5 +1,5 @@
 import { createContext } from '../../../src/core/context.js';
-import { awaitCta, NOOP, startCta } from '../../../src/journeys/v2/cta.js';
+import { awaitCta, startCta } from '../../../src/journeys/v2/cta.js';
 
 const CB = 'branch_view_callback__9';
 const ctx = Object.assign(createContext(), { nonce: 'n0nce', timeout: 5000 });
@@ -29,7 +29,7 @@ describe('journeys/v2 cta', () => {
     window[CB](() => {});
     expect(onCta).toHaveBeenCalledTimes(1);
     expect(onCta).toHaveBeenCalledWith(cta);
-    expect(window[CB]).toBe(NOOP);
+    expect(window[CB](() => {})).toBeUndefined();
   });
 
   it('ignores a callback that arrives after the timeout or after cancel', () => {
@@ -74,6 +74,10 @@ describe('journeys/v2 cta', () => {
     expect(cta).toHaveBeenCalledTimes(1);
     handle.stop();
     expect(document.getElementById('branch-journey-cta')).toBeNull();
-    expect(window[CB]).toBe(NOOP);
+    const late = vi.fn();
+    expect(window[CB](late)).toBeUndefined();
+    handle.run();
+    expect(cta).toHaveBeenCalledTimes(2);
+    expect(late).not.toHaveBeenCalled();
   });
 });
