@@ -305,10 +305,17 @@ Server.prototype.XHRRequest = function (
   }
 
   const errorResponseText = function () {
-    return (
-      (req.responseType === 'arraybuffer' ? '' : req.responseText) ||
-      'No response text available'
-    );
+    let text;
+    if (req.responseType === 'arraybuffer') {
+      // Reading responseText throws for an arraybuffer, so decode the body.
+      text =
+        req.response && window.TextDecoder
+          ? new TextDecoder().decode(req.response)
+          : '';
+    } else {
+      text = req.responseText;
+    }
+    return text || 'No response text available';
   };
 
   req.ontimeout = function () {

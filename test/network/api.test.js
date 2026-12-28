@@ -481,6 +481,24 @@ describe('Server', function () {
       );
     });
 
+    it('includes the API error message from a 4xx response', function () {
+      vi.spyOn(console, 'log').mockImplementation(function () {});
+      const callback = vi.fn();
+      const body =
+        '{"error":{"code":400,"message":"Alias provided is invalid"}}';
+      server.request(resources.qrCode, testUtils.params({}), storage, callback);
+
+      requests[0].respond(400, {}, Uint8Array.from(Buffer.from(body)).buffer);
+
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(callback.mock.calls[0][0].message).toBe(
+        'Error in API: URL - ' +
+          config.api_endpoint +
+          '/v1/qr-code, Status - 400, Response - ' +
+          body,
+      );
+    });
+
     it('retries a 5xx response, then returns an error', function () {
       let i;
       vi.spyOn(console, 'log').mockImplementation(function () {});
